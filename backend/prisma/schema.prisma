@@ -1,0 +1,225 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id                String              @id @default(uuid()) @db.Uuid
+  code              String              @unique
+  name              String
+  isActive          Boolean             @default(true)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  memberships       UserProject[]
+  requesterPolicies RequesterPolicy[]
+  slaPolicies       SlaPolicy[]
+  workCalendar      WorkCalendar?
+  tickets           Ticket[]
+}
+
+model User {
+  id                 String          @id @default(uuid()) @db.Uuid
+  username           String?         @unique
+  email              String?         @unique
+  phone              String?
+  passwordHash       String
+  fullName           String
+  isActive           Boolean         @default(true)
+  lastLoginAt        DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  deletedAt          DateTime?
+  roles              UserRole[]
+  memberships        UserProject[]
+  sessions           RefreshSession[]
+  createdTickets     Ticket[]        @relation("TicketCreatedBy")
+  assignedTickets    Ticket[]        @relation("TicketAssignedTo")
+  comments           TicketComment[]
+  attachments        Attachment[]
+  auditLogs          AuditLog[]
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique
+  name        String
+  description String?
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  permissions RolePermission[]
+  users       UserRole[]
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique
+  module      String
+  action      String
+  description String?
+  createdAt   DateTime         @default(now())
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  userId    String   @db.Uuid
+  roleId    String   @db.Uuid
+  projectId String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, roleId, projectId])
+}
+
+model UserProject {
+  userId    String   @db.Uuid
+  projectId String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, projectId])
+}
+
+model RefreshSession {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  tokenHash    String
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  lastUsedAt    DateTime?
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RequesterPolicy {
+  id              String   @id @default(uuid()) @db.Uuid
+  projectId       String   @db.Uuid
+  roleKey         String
+  canCreateTicket Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, roleKey])
+}
+
+model SlaPolicy {
+  id           String   @id @default(uuid()) @db.Uuid
+  projectId    String   @db.Uuid
+  category     String
+  priority     String
+  responseMins Int
+  calendarMode String   @default("business_hours")
+  dueSoonMins  Int      @default(60)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, category, priority])
+}
+
+model WorkCalendar {
+  id            String   @id @default(uuid()) @db.Uuid
+  projectId     String   @unique @db.Uuid
+  timezone      String   @default("Asia/Bangkok")
+  workingDays   Int[]    @default([1, 2, 3, 4, 5])
+  startTime     String   @default("08:30")
+  endTime       String   @default("17:30")
+  holidays      Json     @default("[]")
+  calendarMode  String   @default("business_hours")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Ticket {
+  id                      String           @id @default(uuid()) @db.Uuid
+  ticketNo                String           @unique
+  projectId               String           @db.Uuid
+  locationText            String
+  buildingText            String?
+  floor                   String?
+  unitText                String?
+  areaText                String?
+  requesterName           String
+  requesterPhone          String?
+  requesterEmail          String?
+  category                String
+  priority                String
+  status                  String           @default("new")
+  description             String
+  slaStatus               String           @default("on_track")
+  slaDueAt                DateTime?
+  preferredAccessStartAt  DateTime?
+  preferredAccessEndAt    DateTime?
+  createdById             String           @db.Uuid
+  assignedToId            String?          @db.Uuid
+  closedAt                DateTime?
+  cancelledAt             DateTime?
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  deletedAt               DateTime?
+  project                 Project          @relation(fields: [projectId], references: [id])
+  createdBy               User             @relation("TicketCreatedBy", fields: [createdById], references: [id])
+  assignedTo              User?            @relation("TicketAssignedTo", fields: [assignedToId], references: [id])
+  comments                TicketComment[]
+  attachments             Attachment[]
+  auditLogs               AuditLog[]
+}
+
+model TicketComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  ticketId  String   @db.Uuid
+  authorId  String   @db.Uuid
+  body      String
+  createdAt DateTime @default(now())
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author    User     @relation(fields: [authorId], references: [id])
+}
+
+model Attachment {
+  id             String    @id @default(uuid()) @db.Uuid
+  ticketId       String    @db.Uuid
+  fileName       String
+  filePath       String
+  mimeType       String
+  fileSize       Int
+  attachmentType String
+  description    String?
+  uploadedById   String    @db.Uuid
+  uploadedAt     DateTime  @default(now())
+  deletedAt      DateTime?
+  ticket         Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  uploadedBy     User      @relation(fields: [uploadedById], references: [id])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  projectId  String?  @db.Uuid
+  ticketId   String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now())
+  actor      User?    @relation(fields: [actorId], references: [id])
+  ticket     Ticket?  @relation(fields: [ticketId], references: [id])
+}
